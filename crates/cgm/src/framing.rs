@@ -285,7 +285,10 @@ mod tests {
         // 1.5 in 16.16 fixed point.
         let bytes = [0x00, 0x01, 0x80, 0x00];
         assert_eq!(state.read_real(&bytes, 0).unwrap(), 1.5);
-        let float_state = PrecisionState { real: Precision::Float32, ..Default::default() };
+        let float_state = PrecisionState {
+            real: Precision::Float32,
+            ..Default::default()
+        };
         let bytes = [0x3F, 0xC0, 0x00, 0x00];
         assert_eq!(float_state.read_real(&bytes, 0).unwrap(), 1.5);
     }

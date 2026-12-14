@@ -13,5 +13,5 @@ pub mod framing;
 pub mod model;
 
 pub use error::ParseError;
-pub use model::{Document, Element};
 pub use framing::{Precision, PrecisionState};
+pub use model::{Document, Element};

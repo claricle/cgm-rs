@@ -15,25 +15,45 @@ pub enum ParseError {
     /// not implement.
     UnsupportedPrecision { offset: usize, requested: i64 },
     /// A string parameter declared more bytes than the element holds.
-    TruncatedString { offset: usize, declared: usize, remaining: usize },
+    TruncatedString {
+        offset: usize,
+        declared: usize,
+        remaining: usize,
+    },
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnexpectedEof { offset, needed } => {
-                write!(f, "unexpected end of input at byte {offset}, needed {needed}")
+                write!(
+                    f,
+                    "unexpected end of input at byte {offset}, needed {needed}"
+                )
             }
             Self::TruncatedParameters { offset, declared } => {
-                write!(f, "parameters at byte {offset} declare {declared} bytes past the input")
+                write!(
+                    f,
+                    "parameters at byte {offset} declare {declared} bytes past the input"
+                )
             }
             Self::InvalidHeaderForm { offset } => {
-                write!(f, "invalid header form at byte {offset}: length escape 0xFF in a short header")
+                write!(
+                    f,
+                    "invalid header form at byte {offset}: length escape 0xFF in a short header"
+                )
             }
             Self::UnsupportedPrecision { offset, requested } => {
-                write!(f, "unsupported precision {requested} requested at byte {offset}")
+                write!(
+                    f,
+                    "unsupported precision {requested} requested at byte {offset}"
+                )
             }
-            Self::TruncatedString { offset, declared, remaining } => write!(
+            Self::TruncatedString {
+                offset,
+                declared,
+                remaining,
+            } => write!(
                 f,
                 "string at byte {offset} declares {declared} bytes but {remaining} remain"
             ),

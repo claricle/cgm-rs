@@ -165,7 +165,11 @@ mod tests {
     fn round_trips_are_byte_identical() {
         let mut bytes = element_bytes(ElementClass::Delimiter, 0x01, &[0xAA, 0xBB]);
         bytes.extend(element_bytes(ElementClass::Control, 0x21, &[0x11]));
-        bytes.extend(element_bytes(ElementClass::PictureDescriptor, 0x02, &[0xCC; 300]));
+        bytes.extend(element_bytes(
+            ElementClass::PictureDescriptor,
+            0x02,
+            &[0xCC; 300],
+        ));
         let document = Document::parse(&bytes).unwrap();
         assert_eq!(document.to_bytes(), bytes.as_slice());
     }
