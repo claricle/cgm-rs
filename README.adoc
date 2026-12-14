@@ -1,0 +1,30 @@
+# cgm-rs
+
+`cgm-rs` is the Rust native model for CGM metafiles (ISO/IEC 8632) in the
+eikogram program. Computer Graphics Metafile is the vector metafile standard
+of the aerospace, defense and aviation documentation world, where WebCGM
+profiles carry the interactive graphics of S1000D and similar specifications.
+
+## What this crate does today
+
+- Parses the CGM binary encoding: the element framing (class and identifier
+  octets, the variable-length parameter-list encoding with continuation and
+  padding rules), the metafile header elements, the metafile descriptor
+  elements, picture descriptors and delimiters, control elements, and the
+  core drawing primitives (polylines, polygons, rectangles, ellipses,
+  circles, text).
+- Models the precision machinery as parser state: the integer, real, index
+  and colour precision switches change the byte widths of the parameters that
+  follow them, and the decoder tracks every switch.
+- Keeps each element's byte span so the file can be walked without
+  re-serializing it, and serializes the model back to the bytes it was
+  parsed from.
+- Rejects malformed structure with typed errors that name the cause and the
+  byte offset; no input causes a panic.
+
+## What this crate does not do yet
+
+- No clear-text encoding (the binary encoding is the slice; the clear-text
+  encoding is a follow-up).
+- No WebCGM profile validation, and no CGM-to-SVG transformation — both are
+  follow-on slices that build on this model.
