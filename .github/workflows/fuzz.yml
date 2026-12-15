@@ -1,0 +1,33 @@
+name: Binary CGM regression checks
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  pull_request:
+    paths:
+      - 'crates/cgm/**'
+      - 'fuzz/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/fuzz.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  binary-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: claricle/cgm-testsuite
+          path: cgm-testsuite
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Check binary framing and allocation budgets under ASan
+        env:
+          RUSTFLAGS: -Zsanitizer=address
+          ASAN_OPTIONS: hard_rss_limit_mb=1024
+          CGM_TESTSUITE: ${{ github.workspace }}/cgm-testsuite
+        run: cargo test -p claricle-cgm --target x86_64-unknown-linux-gnu --test hostile_input --test testsuite
