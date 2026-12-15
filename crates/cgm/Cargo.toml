@@ -1,5 +1,5 @@
 [package]
-name = "cgmrs"
+name = "claricle-cgm"
 description = "CGM (ISO/IEC 8632) metafile model: binary-encoding framing and precision machinery"
 version.workspace = true
 edition.workspace = true

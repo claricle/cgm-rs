@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cgmrs::Document;
+use claricle_cgm::Document;
 
 fn suite_dir() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("CGM_TESTSUITE") {
