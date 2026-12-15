@@ -24,5 +24,24 @@ the run limits input size to 64 KiB, resident memory to 1 GiB, and each input to
 10 seconds. The scheduled and parser-PR workflow runs the same 60-second check
 alongside the fixed hostile-input and corpus regressions under ASan.
 
-Replay a saved failure with `cargo +nightly fuzz run binary <artifact-path>`.
+The `decode_structured` target mutates element streams, not bytes. Its custom
+mutator splits each input into framed elements. It splices, duplicates, drops and
+reorders whole elements (across two inputs too), swaps in class and id pairs from
+the 116-element catalogue, and declares lengths that disagree with the octets that
+follow. It breaks the continuation chains of partitioned long-form elements,
+inserts precision switches with hostile widths, and mutates parameter octets inside
+valid framing. A successful parse must also keep the framing invariants: a
+byte-identical round trip, contiguous element spans, and parameter octets bounded
+by the input size. Seed and run it the same way:
+
+[source,sh]
+----
+python3 fuzz/seed_corpus.py cgm-testsuite --destination fuzz/corpus/decode_structured
+cargo +nightly fuzz run decode_structured -- -max_total_time=300 -rss_limit_mb=1024 -max_len=65536 -timeout=10
+----
+
+The workflow runs both targets as a matrix: 60 seconds each on parser pull
+requests and 300 seconds each in the nightly run.
+
+Replay a saved failure with `cargo +nightly fuzz run <target> <artifact-path>`.
 Add any discovered crash input as a fixed regression before fixing the parser.

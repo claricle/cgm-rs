@@ -25,22 +25,42 @@ jobs:
           repository: claricle/cgm-testsuite
           path: cgm-testsuite
       - uses: dtolnay/rust-toolchain@nightly
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
-      - name: Seed the binary fuzz corpus
-        run: python3 fuzz/seed_corpus.py cgm-testsuite
       - name: Check binary framing and allocation budgets under ASan
         env:
           RUSTFLAGS: -Zsanitizer=address
           ASAN_OPTIONS: hard_rss_limit_mb=1024
           CGM_TESTSUITE: ${{ github.workspace }}/cgm-testsuite
         run: cargo test -p claricle-cgm --target x86_64-unknown-linux-gnu --test hostile_input --test testsuite
-      - name: Fuzz binary parsing for 60 seconds under ASan
-        run: cargo fuzz run binary -- -max_total_time=60 -rss_limit_mb=1024 -max_len=65536 -timeout=10
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # binary: byte-level mutation of the whole stream.
+        # decode_structured: element-aware mutation inside valid framing.
+        target: [binary, decode_structured]
+    env:
+      # 60 seconds per target on pull requests, 300 seconds nightly.
+      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && 300 || 60 }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: claricle/cgm-testsuite
+          path: cgm-testsuite
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Seed the corpus from cgm-testsuite
+        run: python3 fuzz/seed_corpus.py cgm-testsuite --destination fuzz/corpus/${{ matrix.target }}
+      - name: Fuzz ${{ matrix.target }} under ASan
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=${{ env.FUZZ_SECONDS }} -rss_limit_mb=1024 -max_len=65536 -timeout=10
       - name: Preserve crash artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: binary-fuzz-artifacts
-          path: fuzz/artifacts/binary/
+          name: ${{ matrix.target }}-fuzz-artifacts
+          path: fuzz/artifacts/${{ matrix.target }}/
           if-no-files-found: ignore
