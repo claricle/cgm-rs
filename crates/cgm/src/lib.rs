@@ -8,10 +8,12 @@
 //! against ISO/IEC 8632-3's tables; this crate deliberately does not
 //! hard-code element identifiers it cannot verify.
 
+pub mod catalogue;
 pub mod error;
 pub mod framing;
 pub mod model;
 
+pub use catalogue::{name_for, spec_for, ElementSpec};
 pub use error::ParseError;
 pub use framing::{Precision, PrecisionState};
 pub use model::{Document, Element};

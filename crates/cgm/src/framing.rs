@@ -1,118 +1,135 @@
-//! The binary element framing and the precision machinery.
+//! The binary element framing, a faithful port of `Cgm::Binary::Parser`
+//! in the claricle/cgm gem — the ISO/IEC 8632-3 rules the gem's specs
+//! pin octet by octet.
 //!
-//! Every element carries a two-octet header word: the top two bits are the
-//! element class, the next six bits the element identifier, and the low
-//! octet the parameter-list length. A parameter list whose length is even
-//! and no greater than 254 uses the short form, with the length in the low
-//! octet of the header; otherwise the low octet holds `0xFF` and the next
-//! two octets hold the length as a big-endian word. An odd-length parameter
-//! list is followed by one pad octet so the next element begins on an even
-//! boundary; the pad octet is not counted in the declared length.
-//!
-//! The precision state governs how parameter bytes are read: the integer,
-//! real, index and colour precisions are switchable during a stream, and
-//! every reader and writer below honours the current state.
+//! The 16-bit header word carries the element class in bits 15 to 12,
+//! the identifier in bits 11 to 5, and the short-form parameter length
+//! in bits 4 to 0. A short-form length of 31 announces the long form:
+//! one or more partition words follow, each of which carries a
+//! continuation bit in bit 15 and a partition length in bits 14 to 0.
+//! Each partition holds its length in parameter octets followed by one
+//! null pad octet when that length is odd, and the element's parameter
+//! list is the concatenation of the partitions without their padding.
 
 use crate::error::ParseError;
 
-/// The element classes the header encodes in two bits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ElementClass {
-    Delimiter,
-    MetafileDescriptor,
-    PictureDescriptor,
-    Control,
-}
+/// The parameter length in a short-form header that announces the long form.
+pub const LONG_FORM: u16 = 31;
 
-impl ElementClass {
-    pub fn from_bits(bits: u8) -> Self {
-        match bits & 0b11 {
-            0b00 => Self::Delimiter,
-            0b01 => Self::MetafileDescriptor,
-            0b10 => Self::PictureDescriptor,
-            _ => Self::Control,
-        }
-    }
+/// The continuation bit of a partition word.
+pub const CONTINUATION: u16 = 0x8000;
 
-    pub fn bits(self) -> u8 {
-        match self {
-            Self::Delimiter => 0b00,
-            Self::MetafileDescriptor => 0b01,
-            Self::PictureDescriptor => 0b10,
-            Self::Control => 0b11,
-        }
-    }
-}
+/// The partition-length mask of a partition word.
+pub const PARTITION_LENGTH: u16 = 0x7FFF;
+
+/// The names of the element classes the header's four class bits encode
+/// (ISO/IEC 8632-1 clause 9), as the gem's catalogue states them.
+pub const CLASS_NAMES: [&str; 8] = [
+    "Delimiter",
+    "Metafile descriptor",
+    "Picture descriptor",
+    "Control",
+    "Graphical primitive",
+    "Attribute",
+    "Escape",
+    "External",
+];
 
 /// A decoded element header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ElementHeader {
-    pub class: ElementClass,
+    /// The class in bits 15 to 12; the standard defines classes 0 to 7.
+    pub class: u8,
+    /// The identifier in bits 11 to 5.
     pub id: u8,
-    /// The declared parameter-list length, in bytes, excluding any pad octet
-    /// that follows an odd-length list.
-    pub length: usize,
-    /// Whether the long form was used.
+    /// The short-form length in bits 4 to 0, when the header is short form.
+    pub length: u8,
+    /// Whether the header announces the long form.
     pub long_form: bool,
-    /// The size of the header itself: 2 octets short form, 4 octets long.
-    pub header_len: usize,
 }
 
 impl ElementHeader {
-    /// Decode a header from the start of `bytes`.
+    /// Decode a header from the two octets at the start of `bytes`.
     pub fn decode(bytes: &[u8], offset: usize) -> Result<Self, ParseError> {
-        let first = *bytes.first().ok_or(ParseError::UnexpectedEof {
-            offset,
-            needed: "an element header",
-        })?;
-        let second = *bytes.get(1).ok_or(ParseError::UnexpectedEof {
-            offset,
-            needed: "an element header",
-        })?;
-        let class = ElementClass::from_bits(first >> 6);
-        let id = first & 0x3F;
-        let length_octet = second;
-        if length_octet != 0xFF {
-            Ok(Self {
-                class,
-                id,
-                length: length_octet as usize,
-                long_form: false,
-                header_len: 2,
-            })
-        } else {
-            let hi = *bytes.get(2).ok_or(ParseError::UnexpectedEof {
+        if bytes.len() < 2 {
+            return Err(ParseError::UnexpectedEof {
                 offset,
-                needed: "a long-form length",
-            })?;
-            let lo = *bytes.get(3).ok_or(ParseError::UnexpectedEof {
-                offset,
-                needed: "a long-form length",
-            })?;
-            let length = u16::from_be_bytes([hi, lo]);
-            Ok(Self {
-                class,
-                id,
-                length: length as usize,
-                long_form: true,
-                header_len: 4,
-            })
+                needed: "an element header",
+            });
         }
+        let header = u16::from_be_bytes([bytes[0], bytes[1]]);
+        let class = (header >> 12) as u8;
+        let id = ((header >> 5) & 0x7F) as u8;
+        let length = (header & 0x1F) as u8;
+        Ok(Self {
+            class,
+            id,
+            length,
+            long_form: length == LONG_FORM as u8,
+        })
     }
 
-    /// Encode a header, choosing the short form when the length is even and
-    /// no greater than 254.
-    pub fn encode(class: ElementClass, id: u8, length: usize) -> Vec<u8> {
-        let mut out = Vec::with_capacity(4);
-        out.push((class.bits() << 6) | (id & 0x3F));
-        if length <= 254 && length.is_multiple_of(2) {
-            out.push(length as u8);
-        } else {
-            out.push(0xFF);
-            out.extend_from_slice(&(length as u16).to_be_bytes());
-        }
-        out
+    /// Encode a header word. A short-form length must be 30 or less; the
+    /// long form is announced with [`LONG_FORM`].
+    pub fn encode(class: u8, id: u8, length: u8) -> Vec<u8> {
+        let header = ((u16::from(class)) << 12) | ((u16::from(id) & 0x7F) << 5) | u16::from(length);
+        header.to_be_bytes().to_vec()
     }
+
+    /// Encode a long-form announcement header.
+    pub fn encode_long(class: u8, id: u8) -> Vec<u8> {
+        Self::encode(class, id, LONG_FORM as u8)
+    }
+}
+
+/// One parameter partition: its data span and whether more follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Partition {
+    /// The span of the partition's parameter octets.
+    pub data: crate::model::Span,
+    /// Whether the partition's word set the continuation bit.
+    pub continues: bool,
+}
+
+/// Read one partition word at `position` and the parameter octets after
+/// it. Returns the partition and the position just past its padding.
+pub fn read_partition(
+    bytes: &[u8],
+    offset: usize,
+    position: usize,
+) -> Result<(Partition, usize), ParseError> {
+    if position + 2 > bytes.len() {
+        return Err(ParseError::TruncatedParameters {
+            offset,
+            declared: 2,
+        });
+    }
+    let word = u16::from_be_bytes([bytes[position], bytes[position + 1]]);
+    let length = usize::from(word & PARTITION_LENGTH);
+    let data_start = position + 2;
+    if data_start + length > bytes.len() {
+        return Err(ParseError::TruncatedParameters {
+            offset,
+            declared: length,
+        });
+    }
+    let element_end = data_start + length + (length % 2);
+    if element_end > bytes.len() {
+        return Err(ParseError::UnexpectedEof {
+            offset,
+            needed: "the pad octet of an odd-length partition",
+        });
+    }
+    Ok((
+        Partition {
+            data: crate::model::Span {
+                offset: data_start,
+                len: length,
+            },
+            continues: word & CONTINUATION != 0,
+        },
+        element_end,
+    ))
 }
 
 /// How real parameters are encoded.
@@ -238,32 +255,33 @@ pub fn read_unsigned(bytes: &[u8], width: u8, offset: usize) -> Result<i64, Pars
 mod tests {
     use super::*;
 
+    /// The gem's octet-literal assertion: `10 A6` frames a metafile
+    /// descriptor whose class is 1, whose identifier is 5, and whose
+    /// short-form length is 6.
+    #[test]
+    fn the_header_word_matches_the_gem_octet_literal() {
+        let header = ElementHeader::decode(&[0x10, 0xA6], 0).unwrap();
+        assert_eq!(header.class, 1);
+        assert_eq!(header.id, 5);
+        assert_eq!(header.length, 6);
+        assert!(!header.long_form);
+    }
+
     #[test]
     fn short_form_headers_round_trip() {
-        let bytes = ElementHeader::encode(ElementClass::Delimiter, 0x0F, 8);
+        let bytes = ElementHeader::encode(0, 1, 8);
         let header = ElementHeader::decode(&bytes, 0).unwrap();
-        assert_eq!(header.class, ElementClass::Delimiter);
-        assert_eq!(header.id, 0x0F);
+        assert_eq!(header.class, 0);
+        assert_eq!(header.id, 1);
         assert_eq!(header.length, 8);
         assert!(!header.long_form);
     }
 
     #[test]
-    fn odd_lengths_use_the_long_form_with_padding() {
-        let bytes = ElementHeader::encode(ElementClass::Control, 0x21, 7);
-        assert_eq!(bytes[1], 0xFF);
-        let header = ElementHeader::decode(&bytes, 0).unwrap();
-        assert_eq!(header.length, 7);
-        assert!(header.long_form);
-        assert_eq!(header.header_len, 4);
-    }
-
-    #[test]
-    fn long_lists_use_the_long_form() {
-        let bytes = ElementHeader::encode(ElementClass::PictureDescriptor, 0x02, 300);
-        let header = ElementHeader::decode(&bytes, 0).unwrap();
-        assert_eq!(header.length, 300);
-        assert!(header.long_form);
+    fn the_maximum_short_form_length_stays_short() {
+        let header = ElementHeader::decode(&ElementHeader::encode(3, 4, 30), 0).unwrap();
+        assert_eq!(header.length, 30);
+        assert!(!header.long_form);
     }
 
     #[test]
@@ -299,9 +317,17 @@ mod tests {
             ElementHeader::decode(&[], 0),
             Err(ParseError::UnexpectedEof { .. })
         ));
-        assert!(matches!(
-            ElementHeader::decode(&[0x00, 0xFF, 0x01], 0),
-            Err(ParseError::UnexpectedEof { .. })
-        ));
+    }
+
+    #[test]
+    fn a_partition_reads_its_data_span_and_continuation() {
+        let mut bytes = ElementHeader::encode_long(3, 4);
+        // One partition of two octets, no continuation.
+        bytes.extend_from_slice(&2u16.to_be_bytes());
+        bytes.extend_from_slice(&[0xAA, 0xBB]);
+        let (partition, end) = read_partition(&bytes, 0, 2).unwrap();
+        assert_eq!(partition.data, crate::model::Span { offset: 4, len: 2 });
+        assert!(!partition.continues);
+        assert_eq!(end, bytes.len());
     }
 }

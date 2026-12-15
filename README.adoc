@@ -7,12 +7,15 @@ profiles carry the interactive graphics of S1000D and similar specifications.
 
 ## What this crate does today
 
-- Parses the CGM binary encoding: the element framing (class and identifier
-  octets, the variable-length parameter-list encoding with continuation and
-  padding rules), the metafile header elements, the metafile descriptor
-  elements, picture descriptors and delimiters, control elements, and the
-  core drawing primitives (polylines, polygons, rectangles, ellipses,
-  circles, text).
+- Parses the CGM binary encoding exactly as the claricle/cgm gem does: the
+  16-bit header word carries the element class in bits 15 to 12, the
+  identifier in bits 11 to 5, and the short-form length in bits 4 to 0; a
+  length of 31 announces the long form, whose partition words carry a
+  continuation bit and a partition length, each partition padded by one
+  octet when odd.
+- Carries the named element inventory of ISO/IEC 8632-1 (116 elements
+  across the eight element classes) ported from the gem's verified
+  catalogue, with its decode kinds and nine vocabularies.
 - Models the precision machinery as parser state: the integer, real, index
   and colour precision switches change the byte widths of the parameters that
   follow them, and the decoder tracks every switch.
