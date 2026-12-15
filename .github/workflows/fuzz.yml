@@ -1,0 +1,46 @@
+name: Binary CGM fuzzing and regression checks
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  pull_request:
+    paths:
+      - 'crates/cgm/**'
+      - 'fuzz/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/fuzz.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  binary-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: claricle/cgm-testsuite
+          path: cgm-testsuite
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Seed the binary fuzz corpus
+        run: python3 fuzz/seed_corpus.py cgm-testsuite
+      - name: Check binary framing and allocation budgets under ASan
+        env:
+          RUSTFLAGS: -Zsanitizer=address
+          ASAN_OPTIONS: hard_rss_limit_mb=1024
+          CGM_TESTSUITE: ${{ github.workspace }}/cgm-testsuite
+        run: cargo test -p claricle-cgm --target x86_64-unknown-linux-gnu --test hostile_input --test testsuite
+      - name: Fuzz binary parsing for 60 seconds under ASan
+        run: cargo fuzz run binary -- -max_total_time=60 -rss_limit_mb=1024 -max_len=65536 -timeout=10
+      - name: Preserve crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-fuzz-artifacts
+          path: fuzz/artifacts/binary/
+          if-no-files-found: ignore

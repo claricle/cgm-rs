@@ -1,0 +1,28 @@
+= Binary parser fuzzing
+
+The standalone `fuzz` crate is excluded from the library workspace. It needs
+nightly Rust and cargo-fuzz; normal workspace tests use stable Rust.
+The `binary` target calls `Document::parse` inside `catch_unwind`, accepts typed
+parse errors, and fails on panics so libFuzzer saves the input as an artifact.
+Clear-text parsing has no implementation yet and has no target.
+
+From the repository root, with Python 3.11 or newer:
+
+[source,sh]
+----
+rustup toolchain install nightly
+cargo install cargo-fuzz --locked
+git clone https://github.com/claricle/cgm-testsuite.git cgm-testsuite
+python3 fuzz/seed_corpus.py cgm-testsuite
+cargo +nightly fuzz run binary -- -max_total_time=60 -rss_limit_mb=1024 -max_len=65536 -timeout=10
+----
+
+Seeding copies all `.cgm` fixtures, including malformed inputs, into the ignored
+`fuzz/corpus/binary` directory without deleting discoveries from previous runs.
+An absent or empty source corpus is an error. Cargo-fuzz enables ASan by default;
+the run limits input size to 64 KiB, resident memory to 1 GiB, and each input to
+10 seconds. The scheduled and parser-PR workflow runs the same 60-second check
+alongside the fixed hostile-input and corpus regressions under ASan.
+
+Replay a saved failure with `cargo +nightly fuzz run binary <artifact-path>`.
+Add any discovered crash input as a fixed regression before fixing the parser.
