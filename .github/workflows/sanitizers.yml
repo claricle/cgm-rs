@@ -1,0 +1,34 @@
+name: Sanitizers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Rust does not support -Zsanitizer=undefined. Crate sources contain no
+# unsafe code; the test-only counting allocator does not require a Miri job.
+jobs:
+  address:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: claricle/cgm-testsuite
+          path: cgm-testsuite
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - name: Test with AddressSanitizer
+        env:
+          RUSTFLAGS: -Zsanitizer=address
+          RUSTDOCFLAGS: -Zsanitizer=address
+          CGM_TESTSUITE: ${{ github.workspace }}/cgm-testsuite
+        run: cargo +nightly test --workspace -Zbuild-std --target x86_64-unknown-linux-gnu
