@@ -1,0 +1,23 @@
+[package]
+name = "claricle-cgm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+claricle-cgm = { path = "../crates/cgm" }
+
+# Keep libFuzzer and nightly-only builds out of the library workspace.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "binary"
+path = "fuzz_targets/binary.rs"
+test = false
+doc = false
+bench = false
