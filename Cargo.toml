@@ -13,5 +13,8 @@ repository = "https://github.com/claricle/cgm-rs"
 
 [workspace.dependencies]
 thiserror = "2.0"
+# The Eikogram Drawing Model super-model: the CGM projection implements its
+# ToDrawing / FromDrawing traits in `src/eikogram.rs`.
+eikogram = "0.1.0"
 
 [profile.release]
