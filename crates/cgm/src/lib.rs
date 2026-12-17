@@ -1,14 +1,19 @@
-//! Typed model of the CGM binary encoding (ISO/IEC 8632-2).
+//! Typed model of the CGM binary encoding (ISO/IEC 8632-2) and its
+//! projection to the Eikogram Drawing Model.
 //!
-//! This slice implements the element framing and the precision machinery:
+//! The model implements the element framing and the precision machinery:
 //! the element header decode (class, identifier, parameter-list length in
 //! short and long form), the big-endian parameter readers at switchable
 //! precision, and byte-identical serialization of everything parsed.
-//! The named element inventory is the next slice, pending verification
-//! against ISO/IEC 8632-3's tables; this crate deliberately does not
-//! hard-code element identifiers it cannot verify.
+//!
+//! The [`eikogram`] module implements `eikogram::ToDrawing` and
+//! `eikogram::FromDrawing` for [`Document`], decoding the CGM drawing
+//! vocabulary into an `eikogram::Drawing` and lowering a drawing back to a
+//! canonical CGM binary stream. Every projection carries an
+//! `eikogram::LossReport` naming what the drawing model cannot carry.
 
 pub mod catalogue;
+pub mod eikogram;
 pub mod error;
 pub mod framing;
 pub mod model;

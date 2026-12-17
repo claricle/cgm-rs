@@ -1,9 +1,10 @@
-# cgm-rs
+# claricle-cgm
 
-`cgm-rs` is the Rust native model for CGM metafiles (ISO/IEC 8632) in the
+`claricle-cgm` is the Rust native model for CGM metafiles (ISO/IEC 8632) in the
 eikogram program. Computer Graphics Metafile is the vector metafile standard
 of the aerospace, defense and aviation documentation world, where WebCGM
 profiles carry the interactive graphics of S1000D and similar specifications.
+The crate mirrors the claricle/cgm gem's work in the cgm-rs repository.
 
 ## What this crate does today
 
@@ -22,6 +23,20 @@ profiles carry the interactive graphics of S1000D and similar specifications.
 - Keeps each element's byte span so the file can be walked without
   re-serializing it, and serializes the model back to the bytes it was
   parsed from.
+- Projects CGM into the Eikogram Drawing Model through the `eikogram`
+  projection module (`eikogram::ToDrawing` / `eikogram::FromDrawing` on
+  `Document`): the drawing primitives (polyline, disjoint polyline,
+  polygon, polygon set, rectangle, circle, ellipse, circular and elliptical
+  arcs, text), the graphics attributes (line/fill/edge/text colours, widths,
+  types, interior style, character height and orientation, text alignment
+  and path), clip rectangles and primitive-context save/restore map to the
+  format-neutral `eikogram::Drawing`; the VDC extent becomes the canvas.
+  Lowering emits a canonical CGM binary stream that projects back to the
+  same drawing. Every projection carries an `eikogram::LossReport`: CGM
+  drawing content the drawing model cannot carry (indexed colours,
+  unsupported interior styles or primitives, …) is reported loudly.
+- Round-trips all valid fixtures of the shared cgm-testsuite corpus through
+  the projection.
 - Rejects malformed structure with typed errors that name the cause and the
   byte offset; no input causes a panic.
 
@@ -31,3 +46,10 @@ profiles carry the interactive graphics of S1000D and similar specifications.
   encoding is a follow-up).
 - No WebCGM profile validation, and no CGM-to-SVG transformation — both are
   follow-on slices that build on this model.
+- Drawing content with no eikogram counterpart is refused with a
+  `LossReport` rather than approximated: `CELL ARRAY` rasters, `POLYMARKER`,
+  `GENERALIZED DRAWING PRIMITIVE`, indexed colour tables, pattern/hatch
+  interiors, and the picture-representation tables.
+- The lowering refuses transforms, rounded rectangles, embedded rasters,
+  clip definitions/from-path clips, dash/cap/join decoration, and text
+  decorations that CGM cannot express.
