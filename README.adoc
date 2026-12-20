@@ -35,6 +35,27 @@ The crate mirrors the claricle/cgm gem's work in the cgm-rs repository.
   same drawing. Every projection carries an `eikogram::LossReport`: CGM
   drawing content the drawing model cannot carry (indexed colours,
   unsupported interior styles or primitives, …) is reported loudly.
+- Reads the clear-text encoding of ISO/IEC 8632-4 into the same element
+  model (`Document::parse_cleartext`, `Encoding::ClearText`): element
+  mnemonics, apostrophe/double-quote strings with doubled delimiters,
+  decimal and based integers and decimal reals, points, colours, comments
+  and continuations — decoded with the same precision machinery — and
+  serializes a document to canonical clear text (`Document::to_cleartext`).
+- Validates the WebCGM 2.1 profile over the model (`webcgm` module), with
+  typed diagnostics for the profile's rules: binary encoding only, the
+  permitted element set, required delimiters and descriptors, a single
+  picture, version restrictions, metric scaling mode, basic 8-bit
+  character coding, the metafile description keywords (`ProfileId`,
+  `ProfileEd`, `ColourClass`), non-zero VDC extents and clip rectangles,
+  precision values, and font/character-set lists for graphical text.
+- Projects the wider CGM drawing vocabulary into the Eikogram Drawing
+  Model: `POLYMARKER` markers, direct `CELL ARRAY` rasters as PNG-backed
+  images, hatch interiors (a hatch pattern definition plus a fill
+  reference), `PATTERN TABLE` raster patterns, and representation tables
+  resolving bundle-index attributes; the clear-text and binary encodings
+  project to the same drawing. Content the drawing model cannot carry is
+  reported in the `LossReport` (generalized drawing primitives, rotated or
+  indexed cell arrays, unknown hatch indices, missing pattern tables, ...).
 - Round-trips all valid fixtures of the shared cgm-testsuite corpus through
   the projection.
 - Rejects malformed structure with typed errors that name the cause and the
@@ -42,14 +63,12 @@ The crate mirrors the claricle/cgm gem's work in the cgm-rs repository.
 
 ## What this crate does not do yet
 
-- No clear-text encoding (the binary encoding is the slice; the clear-text
-  encoding is a follow-up).
-- No WebCGM profile validation, and no CGM-to-SVG transformation — both are
-  follow-on slices that build on this model.
+- No direct CGM-to-SVG driver: the Eikogram Drawing Model is the
+  interchange, and consumers produce SVG from the drawing.
 - Drawing content with no eikogram counterpart is refused with a
-  `LossReport` rather than approximated: `CELL ARRAY` rasters, `POLYMARKER`,
-  `GENERALIZED DRAWING PRIMITIVE`, indexed colour tables, pattern/hatch
-  interiors, and the picture-representation tables.
+  `LossReport` rather than approximated: `GENERALIZED DRAWING PRIMITIVE`,
+  rotated and indexed `CELL ARRAY` rasters, and the picture-representation
+  tables.
 - The lowering refuses transforms, rounded rectangles, embedded rasters,
   clip definitions/from-path clips, dash/cap/join decoration, and text
   decorations that CGM cannot express.

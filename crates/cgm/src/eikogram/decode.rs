@@ -11,8 +11,11 @@
 //! metadata; drawing content that the Eikogram Drawing Model cannot carry is
 //! recorded in the [`LossReport`].
 
+use std::collections::HashMap;
+
 use ::eikogram::{Color, LossReport};
 
+use crate::cleartext::numbers::BitReader;
 use crate::{name_for, spec_for, Document};
 
 /// A point in VDC space (the CGM coordinate system: y grows upward).
@@ -99,6 +102,11 @@ pub(crate) struct Style {
     pub text_cont_v: f64,
     pub text_path: i64,
     pub font_index: i64,
+    pub marker_colour: Ink,
+    pub marker_type: i64,
+    pub marker_size: SizeValue,
+    pub hatch_index: i64,
+    pub pattern_index: i64,
 }
 
 impl Default for Style {
@@ -128,6 +136,14 @@ impl Default for Style {
             text_cont_v: 0.0,
             text_path: 0,
             font_index: 1,
+            marker_colour: Ink::black(),
+            marker_type: 1,
+            marker_size: SizeValue {
+                value: 1.0,
+                mode: SizeMode::Scaled,
+            },
+            hatch_index: 1,
+            pattern_index: 1,
         }
     }
 }
@@ -230,15 +246,74 @@ pub(crate) enum RawOp {
         face: Option<String>,
         style: Style,
     },
+    PolyMarker {
+        points: Vec<Point>,
+        style: Style,
+    },
+    CellArray {
+        p: Point,
+        q: Point,
+        r: Point,
+        nx: usize,
+        ny: usize,
+        cells: Vec<Ink>,
+    },
+}
+
+/// A decoded PATTERN TABLE: the pattern index's tile dimensions and cells
+/// in row-major order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PatternTable {
+    pub nx: usize,
+    pub ny: usize,
+    pub cells: Vec<Ink>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct LineRep {
+    line_type: i64,
+    width: f64,
+    colour: Ink,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct MarkerRep {
+    marker_type: i64,
+    size: f64,
+    colour: Ink,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct TextRep {
+    font: i64,
+    expansion: f64,
+    spacing: f64,
+    colour: Ink,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct FillRep {
+    interior_style: i64,
+    colour: Ink,
+    pattern: i64,
+    hatch: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct EdgeRep {
+    edge_type: i64,
+    width: f64,
+    colour: Ink,
 }
 
 /// The decoded stream: the VDC extent chosen for the canvas, the raw
-/// drawing operations in stream order, and any losses recorded while
-/// decoding.
+/// drawing operations in stream order, the pattern tables, and any losses
+/// recorded while decoding.
 pub(crate) struct Decoded {
     pub ops: Vec<RawOp>,
     pub extent: Extent,
     pub loss: LossReport,
+    pub patterns: HashMap<i64, PatternTable>,
 }
 
 /// The ISO/IEC 8632 default maximum VDC extent, used when the stream
@@ -332,10 +407,21 @@ struct DecodeState {
     vdc_type: VdcType,
     colour_selection_mode: ColourSelectionMode,
     line_width_spec_mode: SizeMode,
+    marker_size_spec_mode: SizeMode,
     edge_width_spec_mode: SizeMode,
     style: Style,
     font_list: Vec<String>,
     style_stack: Vec<Style>,
+    line_reps: HashMap<i64, LineRep>,
+    marker_reps: HashMap<i64, MarkerRep>,
+    text_reps: HashMap<i64, TextRep>,
+    fill_reps: HashMap<i64, FillRep>,
+    edge_reps: HashMap<i64, EdgeRep>,
+    line_bundle_index: i64,
+    marker_bundle_index: i64,
+    text_bundle_index: i64,
+    fill_bundle_index: i64,
+    edge_bundle_index: i64,
 }
 
 impl Default for DecodeState {
@@ -351,10 +437,21 @@ impl Default for DecodeState {
             vdc_type: VdcType::Integer,
             colour_selection_mode: ColourSelectionMode::Indexed,
             line_width_spec_mode: SizeMode::Scaled,
+            marker_size_spec_mode: SizeMode::Scaled,
             edge_width_spec_mode: SizeMode::Scaled,
             style: Style::default(),
             font_list: Vec::new(),
             style_stack: Vec::new(),
+            line_reps: HashMap::new(),
+            marker_reps: HashMap::new(),
+            text_reps: HashMap::new(),
+            fill_reps: HashMap::new(),
+            edge_reps: HashMap::new(),
+            line_bundle_index: 1,
+            marker_bundle_index: 1,
+            text_bundle_index: 1,
+            fill_bundle_index: 1,
+            edge_bundle_index: 1,
         }
     }
 }
@@ -368,9 +465,61 @@ impl DecodeState {
         self.vdc_real = RealPrecision::default();
         self.colour_selection_mode = ColourSelectionMode::Indexed;
         self.line_width_spec_mode = SizeMode::Scaled;
+        self.marker_size_spec_mode = SizeMode::Scaled;
         self.edge_width_spec_mode = SizeMode::Scaled;
         self.style = Style::default();
         self.style_stack.clear();
+    }
+
+    fn apply_line_bundle(&mut self) {
+        if let Some(rep) = self.line_reps.get(&self.line_bundle_index).cloned() {
+            self.style.line_type = rep.line_type;
+            self.style.line_width = SizeValue {
+                value: rep.width,
+                mode: SizeMode::Scaled,
+            };
+            self.style.line_colour = rep.colour;
+        }
+    }
+
+    fn apply_marker_bundle(&mut self) {
+        if let Some(rep) = self.marker_reps.get(&self.marker_bundle_index).cloned() {
+            self.style.marker_type = rep.marker_type;
+            self.style.marker_size = SizeValue {
+                value: rep.size,
+                mode: SizeMode::Scaled,
+            };
+            self.style.marker_colour = rep.colour;
+        }
+    }
+
+    fn apply_text_bundle(&mut self) {
+        if let Some(rep) = self.text_reps.get(&self.text_bundle_index).cloned() {
+            self.style.font_index = rep.font;
+            self.style.text_cont_h = rep.spacing;
+            self.style.text_cont_v = rep.expansion;
+            self.style.text_colour = rep.colour;
+        }
+    }
+
+    fn apply_fill_bundle(&mut self) {
+        if let Some(rep) = self.fill_reps.get(&self.fill_bundle_index).cloned() {
+            self.style.interior_style = rep.interior_style;
+            self.style.fill_colour = rep.colour;
+            self.style.pattern_index = rep.pattern;
+            self.style.hatch_index = rep.hatch;
+        }
+    }
+
+    fn apply_edge_bundle(&mut self) {
+        if let Some(rep) = self.edge_reps.get(&self.edge_bundle_index).cloned() {
+            self.style.edge_type = rep.edge_type;
+            self.style.edge_width = SizeValue {
+                value: rep.width,
+                mode: SizeMode::Scaled,
+            };
+            self.style.edge_colour = rep.colour;
+        }
     }
 
     fn current_face(&self) -> Option<String> {
@@ -398,6 +547,14 @@ impl<'a> Cursor<'a> {
 
     fn is_empty(&self) -> bool {
         self.pos >= self.data.len()
+    }
+
+    fn rest(&self) -> &'a [u8] {
+        &self.data[self.pos.min(self.data.len())..]
+    }
+
+    fn consume_rest(&mut self) {
+        self.pos = self.data.len();
     }
 
     fn take(&mut self, len: usize) -> Option<&'a [u8]> {
@@ -587,6 +744,93 @@ fn decode_size(cursor: &mut Cursor, state: &DecodeState, mode: SizeMode) -> Opti
     Some(SizeValue { value, mode })
 }
 
+/// The cell precision of a CELL ARRAY or PATTERN TABLE's cells.
+fn cell_spec(state: &DecodeState, local: i64) -> Option<(bool, u8)> {
+    match state.colour_selection_mode {
+        ColourSelectionMode::Indexed => {
+            let bits = if local == 0 {
+                state.colour_index_bits
+            } else if (1..=64).contains(&local) {
+                local as u8
+            } else {
+                return None;
+            };
+            Some((false, bits))
+        }
+        ColourSelectionMode::Direct => {
+            let bits = if local == 0 {
+                state.colour_bits
+            } else if (1..=255).contains(&local) {
+                let value = local as u8;
+                let value = if value >= 3 && value.is_multiple_of(3) {
+                    value / 3
+                } else {
+                    value
+                };
+                if value > 32 {
+                    return None;
+                }
+                value
+            } else {
+                return None;
+            };
+            Some((true, bits))
+        }
+    }
+}
+
+fn decode_cells(
+    data: &[u8],
+    state: &DecodeState,
+    local: i64,
+    nx: usize,
+    ny: usize,
+) -> Option<Vec<Ink>> {
+    if nx == 0 || ny == 0 {
+        return None;
+    }
+    let (direct, bits) = cell_spec(state, local)?;
+    let cell_bits = if direct {
+        usize::from(bits) * 3
+    } else {
+        usize::from(bits)
+    };
+    if bits == 0 || cell_bits == 0 {
+        return None;
+    }
+    let count = nx.checked_mul(ny)?;
+    // Every cell needs at least its bits; guard against absurd claimed
+    // dimensions before allocating.
+    if count > data.len().saturating_mul(8).max(1) {
+        return None;
+    }
+    let mut reader = BitReader::new(data);
+    let mut cells = Vec::with_capacity(count);
+    for _ in 0..ny {
+        reader.align_16();
+        for _ in 0..nx {
+            if direct {
+                let mut components = [0u8; 3];
+                let mut lossy = false;
+                for component in &mut components {
+                    let value = reader.read(bits)?;
+                    let (byte, quantised) = scale_component(value, bits);
+                    *component = byte;
+                    lossy |= quantised;
+                }
+                cells.push(Ink::Rgb {
+                    color: Color::new(components[0], components[1], components[2]),
+                    lossy,
+                });
+            } else {
+                let value = reader.read(bits)?;
+                cells.push(Ink::Indexed(value as i64));
+            }
+        }
+    }
+    Some(cells)
+}
+
 fn decode_points(cursor: &mut Cursor, state: &DecodeState) -> Option<Vec<Point>> {
     let mut points = Vec::new();
     while !cursor.is_empty() {
@@ -641,6 +885,7 @@ struct Decoder {
     vdc_extent: Option<Extent>,
     max_extent: Option<Extent>,
     clip_extent: Option<Extent>,
+    patterns: HashMap<i64, PatternTable>,
 }
 
 impl Decoder {
@@ -652,6 +897,7 @@ impl Decoder {
             vdc_extent: None,
             max_extent: None,
             clip_extent: None,
+            patterns: HashMap::new(),
         }
     }
 
@@ -810,6 +1056,7 @@ impl Decoder {
                 match value.and_then(SizeMode::from_value) {
                     Some(mode) => match (class, id) {
                         (2, 3) => self.state.line_width_spec_mode = mode,
+                        (2, 4) => self.state.marker_size_spec_mode = mode,
                         (2, 5) => self.state.edge_width_spec_mode = mode,
                         _ => {}
                     },
@@ -827,15 +1074,160 @@ impl Decoder {
                 },
                 None => self.decode_error(class, id, "extent"),
             },
-            (2, 7)
-            | (2, 11)
-            | (2, 12)
-            | (2, 13)
-            | (2, 14)
-            | (2, 15)
-            | (2, 16)
-            | (2, 17)
-            | (2, 18) => self.unsupported(class, id),
+            (2, 7) => self.unsupported(class, id),
+            (2, 11) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let line_type = cursor.read_signed(self.state.index_bits);
+                let width = cursor.read_real(self.state.real);
+                let colour = cursor.read_ink(&self.state);
+                match (index, line_type, width, colour) {
+                    (Some(index), Some(line_type), Some(width), Some(colour)) => {
+                        self.state.line_reps.insert(
+                            index,
+                            LineRep {
+                                line_type,
+                                width,
+                                colour,
+                            },
+                        );
+                        if self.state.line_bundle_index == index {
+                            self.state.apply_line_bundle();
+                        }
+                    }
+                    _ => self.decode_error(class, id, "line representation parameters"),
+                }
+            }
+            (2, 12) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let marker_type = cursor.read_signed(self.state.index_bits);
+                let size = cursor.read_real(self.state.real);
+                let colour = cursor.read_ink(&self.state);
+                match (index, marker_type, size, colour) {
+                    (Some(index), Some(marker_type), Some(size), Some(colour)) => {
+                        self.state.marker_reps.insert(
+                            index,
+                            MarkerRep {
+                                marker_type,
+                                size,
+                                colour,
+                            },
+                        );
+                        if self.state.marker_bundle_index == index {
+                            self.state.apply_marker_bundle();
+                        }
+                    }
+                    _ => self.decode_error(class, id, "marker representation parameters"),
+                }
+            }
+            (2, 13) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let font = cursor.read_signed(self.state.index_bits);
+                let _precision = cursor.read_signed(self.state.index_bits);
+                let spacing = cursor.read_real(self.state.real);
+                let expansion = cursor.read_real(self.state.real);
+                let colour = cursor.read_ink(&self.state);
+                match (index, font, spacing, expansion, colour) {
+                    (Some(index), Some(font), Some(spacing), Some(expansion), Some(colour)) => {
+                        self.state.text_reps.insert(
+                            index,
+                            TextRep {
+                                font,
+                                expansion,
+                                spacing,
+                                colour,
+                            },
+                        );
+                        if self.state.text_bundle_index == index {
+                            self.state.apply_text_bundle();
+                        }
+                    }
+                    _ => self.decode_error(class, id, "text representation parameters"),
+                }
+            }
+            (2, 14) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let interior_style = cursor.read_signed(self.state.index_bits);
+                let colour = cursor.read_ink(&self.state);
+                let pattern = cursor.read_signed(self.state.index_bits);
+                let hatch = cursor.read_signed(self.state.index_bits);
+                match (index, interior_style, colour, pattern, hatch) {
+                    (
+                        Some(index),
+                        Some(interior_style),
+                        Some(colour),
+                        Some(pattern),
+                        Some(hatch),
+                    ) => {
+                        self.state.fill_reps.insert(
+                            index,
+                            FillRep {
+                                interior_style,
+                                colour,
+                                pattern,
+                                hatch,
+                            },
+                        );
+                        if self.state.fill_bundle_index == index {
+                            self.state.apply_fill_bundle();
+                        }
+                    }
+                    _ => self.decode_error(class, id, "fill representation parameters"),
+                }
+            }
+            (2, 15) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let edge_type = cursor.read_signed(self.state.index_bits);
+                let width = cursor.read_real(self.state.real);
+                let colour = cursor.read_ink(&self.state);
+                match (index, edge_type, width, colour) {
+                    (Some(index), Some(edge_type), Some(width), Some(colour)) => {
+                        self.state.edge_reps.insert(
+                            index,
+                            EdgeRep {
+                                edge_type,
+                                width,
+                                colour,
+                            },
+                        );
+                        if self.state.edge_bundle_index == index {
+                            self.state.apply_edge_bundle();
+                        }
+                    }
+                    _ => self.decode_error(class, id, "edge representation parameters"),
+                }
+            }
+            (2, 16) | (2, 17) => self.unsupported(class, id),
+            (2, 18) => {
+                let index = cursor.read_signed(self.state.index_bits);
+                let nx = cursor.read_signed(self.state.integer_bits);
+                let ny = cursor.read_signed(self.state.integer_bits);
+                let local = cursor.read_signed(self.state.integer_bits);
+                match (index, nx, ny, local) {
+                    (Some(index), Some(nx), Some(ny), Some(local)) if nx > 0 && ny > 0 => {
+                        match decode_cells(
+                            cursor.rest(),
+                            &self.state,
+                            local,
+                            nx as usize,
+                            ny as usize,
+                        ) {
+                            Some(cells) => {
+                                cursor.consume_rest();
+                                self.patterns.insert(
+                                    index,
+                                    PatternTable {
+                                        nx: nx as usize,
+                                        ny: ny as usize,
+                                        cells,
+                                    },
+                                );
+                            }
+                            None => self.decode_error(class, id, "pattern table cells"),
+                        }
+                    }
+                    _ => self.decode_error(class, id, "pattern table parameters"),
+                }
+            }
             (2, 8) | (2, 9) | (2, 10) | (2, 19) | (2, 20) => {}
 
             // Control elements.
@@ -906,7 +1298,14 @@ impl Decoder {
                 }),
                 None => self.decode_error(class, id, "point list"),
             },
-            (4, 3) | (4, 10) => self.unsupported(class, id),
+            (4, 3) => match decode_points(&mut cursor, &self.state) {
+                Some(points) => self.ops.push(RawOp::PolyMarker {
+                    points,
+                    style: self.state.style.clone(),
+                }),
+                None => self.decode_error(class, id, "point list"),
+            },
+            (4, 10) => self.unsupported(class, id),
             (4, 4) | (4, 6) => match decode_text_value(&mut cursor, &self.state) {
                 Some((position, _final_flag, characters)) => match String::from_utf8(characters) {
                     Ok(content) => self.ops.push(RawOp::Text {
@@ -965,7 +1364,51 @@ impl Decoder {
                 }),
                 None => self.decode_error(class, id, "polygon set parameters"),
             },
-            (4, 9) => self.unsupported(class, id),
+            (4, 9) => {
+                let p = cursor.read_point(&self.state);
+                let q = cursor.read_point(&self.state);
+                let r = cursor.read_point(&self.state);
+                let nx = cursor.read_signed(self.state.integer_bits);
+                let ny = cursor.read_signed(self.state.integer_bits);
+                let local = cursor.read_signed(self.state.integer_bits);
+                let mode = cursor.read_signed(self.state.integer_bits);
+                match (p, q, r, nx, ny, local, mode) {
+                    (Some(p), Some(q), Some(r), Some(nx), Some(ny), Some(local), Some(mode))
+                        if nx > 0 && ny > 0 =>
+                    {
+                        if mode != 1 {
+                            self.loss.push(
+                                "cgm-cell-array",
+                                format!(
+                                    "CELL ARRAY cell representation mode {mode} cannot be carried; the raster is dropped"
+                                ),
+                            );
+                        } else {
+                            match decode_cells(
+                                cursor.rest(),
+                                &self.state,
+                                local,
+                                nx as usize,
+                                ny as usize,
+                            ) {
+                                Some(cells) => {
+                                    cursor.consume_rest();
+                                    self.ops.push(RawOp::CellArray {
+                                        p,
+                                        q,
+                                        r,
+                                        nx: nx as usize,
+                                        ny: ny as usize,
+                                        cells,
+                                    });
+                                }
+                                None => self.decode_error(class, id, "cell array cells"),
+                            }
+                        }
+                    }
+                    _ => self.decode_error(class, id, "cell array parameters"),
+                }
+            }
             (4, 11) => match cursor.read_extent(&self.state) {
                 Some(extent) => self.ops.push(RawOp::Rect {
                     p1: extent.p1,
@@ -1112,6 +1555,78 @@ impl Decoder {
                 Some(ink) => self.state.style.line_colour = ink,
                 None => self.decode_error(class, id, "line colour"),
             },
+            (5, 1) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.line_bundle_index = value;
+                    self.state.apply_line_bundle();
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 5) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.marker_bundle_index = value;
+                    self.state.apply_marker_bundle();
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 6) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.style.marker_type = value;
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 7) => {
+                let mode = self.state.marker_size_spec_mode;
+                match decode_size(&mut cursor, &self.state, mode) {
+                    Some(size) => self.state.style.marker_size = size,
+                    None => self.decode_error(class, id, "marker size"),
+                }
+            }
+            (5, 8) => match cursor.read_ink(&self.state) {
+                Some(ink) => self.state.style.marker_colour = ink,
+                None => self.decode_error(class, id, "marker colour"),
+            },
+            (5, 9) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.text_bundle_index = value;
+                    self.state.apply_text_bundle();
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 21) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.fill_bundle_index = value;
+                    self.state.apply_fill_bundle();
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 24) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.style.hatch_index = value;
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 25) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.style.pattern_index = value;
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
+            (5, 26) => {
+                if let Some(value) = cursor.read_signed(self.state.index_bits) {
+                    self.state.edge_bundle_index = value;
+                    self.state.apply_edge_bundle();
+                } else {
+                    self.decode_error(class, id, "index");
+                }
+            }
             (5, 10) => {
                 if let Some(value) = cursor.read_signed(self.state.index_bits) {
                     self.state.style.font_index = value;
@@ -1201,21 +1716,7 @@ impl Decoder {
                     _ => self.decode_error(class, id, "edge visibility vocabulary"),
                 }
             }
-            (5, 5)
-            | (5, 6)
-            | (5, 7)
-            | (5, 8)
-            | (5, 9)
-            | (5, 11)
-            | (5, 12)
-            | (5, 13)
-            | (5, 19)
-            | (5, 20)
-            | (5, 21)
-            | (5, 24)
-            | (5, 25)
-            | (5, 26)
-            | (5, 1) => {}
+            (5, 11) | (5, 12) | (5, 13) | (5, 19) | (5, 20) => {}
 
             // External elements.
             (6, 1) => self.unsupported(class, id),
@@ -1261,5 +1762,6 @@ pub(crate) fn decode(document: &Document) -> Decoded {
         ops: decoder.ops,
         extent,
         loss: decoder.loss,
+        patterns: decoder.patterns,
     }
 }

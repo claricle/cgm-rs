@@ -458,16 +458,16 @@ fn real_vdc_fractional_geometry_round_trips() {
 
 #[test]
 fn lossy_cgm_content_is_reported_loudly() {
-    let polymarker = minimal_bytes_with(&[short(4, 3, &cat(&[point(1, 2)]))]);
-    let document = Document::parse(&polymarker).expect("frames");
+    let gdp = minimal_bytes_with(&[short(4, 10, &cat(&[point(1, 2)]))]);
+    let document = Document::parse(&gdp).expect("frames");
     let loss = document
         .to_drawing()
-        .expect_err("POLYMARKER is unsupported");
+        .expect_err("GENERALIZED DRAWING PRIMITIVE is unsupported");
     assert!(
         loss.entries()
             .iter()
             .any(|entry| entry.code == "cgm-unsupported-element"
-                && entry.detail.contains("POLYMARKER")),
+                && entry.detail.contains("GENERALIZED DRAWING PRIMITIVE")),
         "{loss}"
     );
     let partial = project(&document);
@@ -511,16 +511,16 @@ fn unknown_and_malformed_elements_are_reported() {
     assert_eq!(loss.entries()[0].code, "cgm-decode");
     assert!(loss.entries()[0].detail.contains("POLYLINE"));
 
-    let cell_array = minimal_bytes_with(&[short(4, 9, &[0x00, 0x00])]);
-    let document = Document::parse(&cell_array).expect("frames");
+    let gdp = minimal_bytes_with(&[short(4, 10, &[0x00, 0x00])]);
+    let document = Document::parse(&gdp).expect("frames");
     let loss = document
         .to_drawing()
-        .expect_err("cell array is unsupported");
+        .expect_err("generalized drawing primitive is unsupported");
     assert!(
         loss.entries()
             .iter()
             .any(|entry| entry.code == "cgm-unsupported-element"
-                && entry.detail.contains("CELL ARRAY")),
+                && entry.detail.contains("GENERALIZED DRAWING PRIMITIVE")),
         "{loss}"
     );
 }
