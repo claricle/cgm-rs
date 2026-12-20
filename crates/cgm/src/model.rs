@@ -10,6 +10,15 @@ pub struct Span {
     pub len: usize,
 }
 
+/// Which ISO/IEC 8632 encoding a document was parsed from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    /// The binary encoding (ISO/IEC 8632-3).
+    Binary,
+    /// The clear-text encoding (ISO/IEC 8632-4).
+    ClearText,
+}
+
 /// One framed element: its class and identifier, the byte span of the
 /// whole element, and the parameter partitions it is built from. A
 /// short-form element has no partition words and one implicit span of
@@ -26,12 +35,35 @@ pub struct Element {
     /// The parameter octets of each partition, padding excluded.
     pub partitions: Vec<Span>,
     pub long_form: bool,
+    /// The canonical binary parameter octets of an element parsed from a
+    /// non-binary encoding. Binary documents leave this empty and read
+    /// their parameter octets from the document input through the
+    /// partitions.
+    encoded_params: Option<Vec<u8>>,
 }
 
 impl Element {
+    /// Construct an element parsed from clear text whose parameter list is
+    /// the canonical binary octets `params`.
+    pub(crate) fn from_cleartext(class: u8, id: u8, span: Span, params: Vec<u8>) -> Self {
+        Element {
+            class,
+            id,
+            span,
+            partitions: Vec::new(),
+            long_form: false,
+            encoded_params: Some(params),
+        }
+    }
+
     /// The element's parameter list: the concatenation of its
     /// partitions without their padding, mirroring the gem's frame data.
+    /// For an element parsed from clear text this is the canonical binary
+    /// parameter list the clear-text decoder produced.
     pub fn params(&self, input: &[u8]) -> Vec<u8> {
+        if let Some(params) = &self.encoded_params {
+            return params.clone();
+        }
         let mut out = Vec::new();
         for partition in &self.partitions {
             out.extend_from_slice(&input[partition.offset..partition.offset + partition.len]);
@@ -40,11 +72,14 @@ impl Element {
     }
 }
 
-/// A parsed CGM binary stream.
+/// A parsed CGM stream: either the binary encoding (with byte-identical
+/// round trips) or clear text (whose input is the clear-text source and
+/// whose elements carry the canonical binary parameter lists).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     input: Vec<u8>,
     elements: Vec<Element>,
+    encoding: Encoding,
 }
 
 impl Document {
@@ -112,17 +147,61 @@ impl Document {
                 },
                 partitions,
                 long_form: header.long_form,
+                encoded_params: None,
             });
             cursor = element_end;
         }
         Ok(Self {
             input: bytes.to_vec(),
             elements,
+            encoding: Encoding::Binary,
         })
+    }
+
+    /// Parse a CGM metafile in the clear-text encoding (ISO/IEC 8632-4).
+    ///
+    /// The returned document is the same element model as a binary
+    /// document: each element carries the canonical binary parameter list
+    /// that the clear-text decoder derived with the same precision
+    /// machinery, and [`Document::to_bytes`] still returns the original
+    /// clear-text source byte for byte.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed [`crate::cleartext::ClearTextError`] naming the
+    /// cause and the byte offset when the text is malformed.
+    pub fn parse_cleartext(bytes: &[u8]) -> Result<Self, crate::cleartext::ClearTextError> {
+        crate::cleartext::parse(bytes)
+    }
+
+    /// Serialize this document (binary or clear-text) to canonical
+    /// clear-text bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed error when a parameter list cannot be decoded for
+    /// rendering.
+    pub fn to_cleartext(&self) -> Result<Vec<u8>, crate::cleartext::ClearTextError> {
+        crate::cleartext::serialize(self)
+    }
+
+    /// Construct a document parsed from clear text. Each element carries
+    /// its canonical binary parameters in its encoded parameter field.
+    pub(crate) fn from_cleartext(input: Vec<u8>, elements: Vec<Element>) -> Self {
+        Self {
+            input,
+            elements,
+            encoding: Encoding::ClearText,
+        }
     }
 
     pub fn elements(&self) -> &[Element] {
         &self.elements
+    }
+
+    /// The encoding this document was parsed from.
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
     }
 
     /// The raw input bytes. Round-trips are byte-identical by construction:

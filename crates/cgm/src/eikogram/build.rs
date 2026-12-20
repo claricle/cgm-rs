@@ -8,15 +8,19 @@
 //! each primitive. Anything the drawing model cannot carry is recorded in
 //! the [`LossReport`] with a stable code and a human-readable detail.
 
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use ::eikogram::{
     Arrangement, BaselineMode, Canvas, Color, CoordJoin, DeviceRect, Draw, DrawBody, Drawing, Fill,
-    Item, LossReport, PathDraw, PathGeometry, PathPaint, PathProgram, Preamble, Segment, ShapeDraw,
-    ShapeKind, Stroke, TextAnchor, TextDraw, Width,
+    FillStyle, HatchPatternDef, HatchStyle, ImageArrangement, ImageDraw, Item, LossReport,
+    PathDraw, PathGeometry, PathPaint, PathProgram, Preamble, Raster, RasterFormat,
+    RasterPatternDef, Segment, ShapeDraw, ShapeKind, Stroke, TextAnchor, TextDraw, Width,
 };
 
-use super::decode::{CloseType, Decoded, Extent, Ink, Point, RawOp, SizeMode, SizeValue, Style};
+use super::decode::{
+    CloseType, Decoded, Extent, Ink, PatternTable, Point, RawOp, SizeMode, SizeValue, Style,
+};
 
 /// The built drawing plus the losses recorded while building it.
 pub(crate) struct Built {
@@ -69,6 +73,9 @@ struct Builder {
     height: f64,
     items: Vec<Item>,
     loss: LossReport,
+    patterns: HashMap<i64, PatternTable>,
+    emitted_hatches: HashSet<i64>,
+    emitted_patterns: HashSet<i64>,
 }
 
 impl Builder {
@@ -164,6 +171,8 @@ impl Builder {
         match style.interior_style {
             0 | 4 => Fill::none(),
             1 => Fill::solid(self.colour(style.fill_colour, "FILL COLOUR")),
+            2 => self.pattern_fill(style),
+            3 => self.hatch_fill(style),
             other => {
                 self.loss.push(
                     "cgm-interior-style",
@@ -173,6 +182,101 @@ impl Builder {
                 );
                 Fill::none()
             }
+        }
+    }
+
+    fn hatch_fill(&mut self, style: &Style) -> Fill {
+        let Some(hatch_style) = hatch_style(style.hatch_index) else {
+            self.loss.push(
+                "cgm-hatch",
+                format!(
+                    "HATCH INDEX {} cannot be carried; the interior is left unfilled",
+                    style.hatch_index
+                ),
+            );
+            return Fill::none();
+        };
+        let colour = self.colour(style.fill_colour, "FILL COLOUR");
+        let id = format!("cgm-hatch-{}", style.hatch_index);
+        if self.emitted_hatches.insert(style.hatch_index) {
+            self.items.push(Item::DefineHatchPattern(HatchPatternDef {
+                id: id.clone(),
+                style: hatch_style,
+                foreground: colour,
+                background: None,
+            }));
+        }
+        Fill {
+            style: FillStyle::HatchRef { id },
+        }
+    }
+
+    fn pattern_fill(&mut self, style: &Style) -> Fill {
+        let index = style.pattern_index;
+        let Some(table) = self.patterns.get(&index).cloned() else {
+            self.loss.push(
+                "cgm-pattern",
+                format!(
+                    "PATTERN INDEX {index} has no decoded PATTERN TABLE; the interior is left unfilled"
+                ),
+            );
+            return Fill::none();
+        };
+        if table.cells.len() != table.nx.saturating_mul(table.ny) {
+            self.loss.push(
+                "cgm-pattern",
+                format!(
+                    "PATTERN TABLE {index} has {} cells for {}x{} dimensions; the interior is left unfilled",
+                    table.cells.len(),
+                    table.nx,
+                    table.ny
+                ),
+            );
+            return Fill::none();
+        }
+        let mut pixels = Vec::with_capacity(table.cells.len());
+        let mut lossy = false;
+        let mut indexed = false;
+        for ink in &table.cells {
+            match ink {
+                Ink::Rgb { color, lossy: l } => {
+                    lossy |= *l;
+                    pixels.push([color.red, color.green, color.blue]);
+                }
+                Ink::Indexed(_) => indexed = true,
+            }
+        }
+        if indexed {
+            self.loss.push(
+                "cgm-indexed-colour",
+                format!(
+                    "PATTERN TABLE {index} uses indexed colours; the drawing model carries RGB colours only, so the interior is left unfilled"
+                ),
+            );
+            return Fill::none();
+        }
+        if lossy {
+            self.loss.push(
+                "cgm-colour-precision",
+                format!("PATTERN TABLE {index} direct colours are quantised to 8-bit sRGB"),
+            );
+        }
+        let raster_id = u32::try_from(index).unwrap_or(0);
+        let id = format!("cgm-pattern-{raster_id}");
+        if self.emitted_patterns.insert(index) {
+            let payload = crate::png::encode_rgb(table.nx as u32, table.ny as u32, &pixels);
+            self.items.push(Item::DefineRasterPattern(RasterPatternDef {
+                id: raster_id,
+                raster: Raster {
+                    format: RasterFormat::Png,
+                    payload,
+                },
+                width: table.nx as i64,
+                height: table.ny as i64,
+            }));
+        }
+        Fill {
+            style: FillStyle::PatternRef { id },
         }
     }
 
@@ -714,6 +818,231 @@ impl Builder {
                 self.items
                     .push(path_item(geometry, None, paint, arrangement));
             }
+            RawOp::PolyMarker { points, style } => {
+                if points.is_empty() {
+                    self.loss
+                        .push("cgm-polymarker", "POLYMARKER has no points and is dropped");
+                    return;
+                }
+                if !(1..=5).contains(&style.marker_type) {
+                    self.loss.push(
+                        "cgm-polymarker",
+                        format!(
+                            "MARKER TYPE {} cannot be carried; the marker is dropped",
+                            style.marker_type
+                        ),
+                    );
+                    return;
+                }
+                let size = self.width_value(style.marker_size, "MARKER SIZE");
+                if size.is_nan() || size <= 0.0 {
+                    self.loss.push(
+                        "cgm-polymarker",
+                        "MARKER SIZE is not positive; the marker is dropped",
+                    );
+                    return;
+                }
+                let color = self.colour(style.marker_colour, "MARKER COLOUR");
+                for point in points {
+                    let (cx, cy) = map_point(point, self.xmin, self.ymax);
+                    let radius = size / 2.0;
+                    match style.marker_type {
+                        1 => {
+                            self.items.push(shape_item(
+                                ShapeKind::Ellipse {
+                                    cx,
+                                    cy,
+                                    rx: radius,
+                                    ry: radius,
+                                },
+                                PathPaint {
+                                    fill: Some(Fill::solid(color)),
+                                    stroke: None,
+                                    clip: None,
+                                    stroke_from_fill: false,
+                                },
+                                Arrangement::RegionFillFirst,
+                            ));
+                        }
+                        4 => {
+                            let stroke = Stroke::Solid {
+                                color,
+                                width: Width::Scaled(1.0),
+                                dash: None,
+                                cap: None,
+                                join: None,
+                            };
+                            self.items.push(shape_item(
+                                ShapeKind::Ellipse {
+                                    cx,
+                                    cy,
+                                    rx: radius,
+                                    ry: radius,
+                                },
+                                PathPaint {
+                                    fill: Some(Fill::none()),
+                                    stroke: Some(stroke),
+                                    clip: None,
+                                    stroke_from_fill: false,
+                                },
+                                Arrangement::RegionFillFirst,
+                            ));
+                        }
+                        marker_type => {
+                            let mut geometry = PathGeometry::new(CoordJoin::Tuple);
+                            let horizontal = ((cx - radius, cy), (cx + radius, cy));
+                            let vertical = ((cx, cy - radius), (cx, cy + radius));
+                            let diagonal_a =
+                                ((cx - radius, cy - radius), (cx + radius, cy + radius));
+                            let diagonal_b =
+                                ((cx - radius, cy + radius), (cx + radius, cy - radius));
+                            match marker_type {
+                                2 => {
+                                    push_line_segment(&mut geometry, horizontal.0, horizontal.1);
+                                    push_line_segment(&mut geometry, vertical.0, vertical.1);
+                                }
+                                3 => {
+                                    push_line_segment(&mut geometry, horizontal.0, horizontal.1);
+                                    push_line_segment(&mut geometry, vertical.0, vertical.1);
+                                    push_line_segment(&mut geometry, diagonal_a.0, diagonal_a.1);
+                                    push_line_segment(&mut geometry, diagonal_b.0, diagonal_b.1);
+                                }
+                                _ => {
+                                    push_line_segment(&mut geometry, diagonal_a.0, diagonal_a.1);
+                                    push_line_segment(&mut geometry, diagonal_b.0, diagonal_b.1);
+                                }
+                            }
+                            let stroke = Stroke::Solid {
+                                color,
+                                width: Width::Scaled(1.0),
+                                dash: None,
+                                cap: None,
+                                join: None,
+                            };
+                            let paint = PathPaint {
+                                fill: None,
+                                stroke: Some(stroke),
+                                clip: None,
+                                stroke_from_fill: false,
+                            };
+                            self.items.push(path_item(
+                                geometry,
+                                Some(PathProgram::MultiContour { closed: false }),
+                                paint,
+                                Arrangement::ContourOpen {
+                                    leading_fill_space: false,
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
+            RawOp::CellArray {
+                p,
+                q,
+                r,
+                nx,
+                ny,
+                cells,
+            } => {
+                if nx == 0 || ny == 0 || cells.len() != nx.saturating_mul(ny) {
+                    self.loss.push(
+                        "cgm-cell-array",
+                        "CELL ARRAY dimensions do not match its cell count; the raster is dropped",
+                    );
+                    return;
+                }
+                let mut pixels = Vec::with_capacity(cells.len());
+                let mut lossy = false;
+                let mut indexed = false;
+                for ink in &cells {
+                    match ink {
+                        Ink::Rgb { color, lossy: l } => {
+                            lossy |= *l;
+                            pixels.push([color.red, color.green, color.blue]);
+                        }
+                        Ink::Indexed(_) => indexed = true,
+                    }
+                }
+                if indexed {
+                    self.loss.push(
+                        "cgm-indexed-colour",
+                        "CELL ARRAY uses indexed colours; the drawing model carries RGB colours only, so the raster is dropped",
+                    );
+                    return;
+                }
+                if lossy {
+                    self.loss.push(
+                        "cgm-colour-precision",
+                        "CELL ARRAY direct colours are quantised to 8-bit sRGB",
+                    );
+                }
+                let po = map_point(p, self.xmin, self.ymax);
+                let qo = map_point(q, self.xmin, self.ymax);
+                let ro = map_point(r, self.xmin, self.ymax);
+                let column_vec = (qo.0 - po.0, qo.1 - po.1);
+                let row_vec = (ro.0 - po.0, ro.1 - po.1);
+                let scale = self.width.max(self.height).max(1.0);
+                let eps = 1e-9 * scale;
+                if column_vec.1.abs() > eps
+                    || row_vec.0.abs() > eps
+                    || column_vec.0.abs() <= eps
+                    || row_vec.1.abs() <= eps
+                {
+                    self.loss.push(
+                        "cgm-cell-array",
+                        "CELL ARRAY is rotated or skewed; the drawing model carries axis-aligned rasters only, so the raster is dropped",
+                    );
+                    return;
+                }
+                let flip_columns = column_vec.0 < 0.0;
+                let flip_rows = row_vec.1 < 0.0;
+                let mut oriented = pixels;
+                if flip_columns {
+                    for row in oriented.chunks_mut(nx) {
+                        row.reverse();
+                    }
+                }
+                if flip_rows {
+                    let mut flipped = Vec::with_capacity(oriented.len());
+                    for row in (0..ny).rev() {
+                        flipped.extend_from_slice(&oriented[row * nx..(row + 1) * nx]);
+                    }
+                    oriented = flipped;
+                }
+                let corners_x = [po.0, qo.0, ro.0, qo.0 + ro.0 - po.0];
+                let corners_y = [po.1, qo.1, ro.1, qo.1 + ro.1 - po.1];
+                let xmin = corners_x.iter().copied().fold(f64::INFINITY, f64::min);
+                let xmax = corners_x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let ymin = corners_y.iter().copied().fold(f64::INFINITY, f64::min);
+                let ymax = corners_y.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let width = xmax - xmin;
+                let height = ymax - ymin;
+                if width <= 0.0 || height <= 0.0 || !width.is_finite() || !height.is_finite() {
+                    self.loss.push(
+                        "cgm-cell-array",
+                        "CELL ARRAY has a zero or non-finite extent; the raster is dropped",
+                    );
+                    return;
+                }
+                let payload = crate::png::encode_rgb(nx as u32, ny as u32, &oriented);
+                self.items.push(draw_item(
+                    PathPaint::default(),
+                    Arrangement::RegionFillFirst,
+                    DrawBody::Image(ImageDraw {
+                        raster: Raster {
+                            format: RasterFormat::Png,
+                            payload,
+                        },
+                        arrangement: ImageArrangement::Placed {
+                            x: xmin,
+                            y: ymin,
+                            width,
+                            height,
+                        },
+                    }),
+                ));
+            }
             RawOp::Text {
                 position,
                 content,
@@ -905,12 +1234,33 @@ fn normalize_extent(extent: Extent) -> (f64, f64, f64, f64) {
     (xmin, ymin, xmax, ymax)
 }
 
+fn hatch_style(index: i64) -> Option<HatchStyle> {
+    match index {
+        1 => Some(HatchStyle::Horizontal),
+        2 => Some(HatchStyle::Vertical),
+        3 => Some(HatchStyle::ForwardDiagonal),
+        4 => Some(HatchStyle::BackDiagonal),
+        5 => Some(HatchStyle::Cross),
+        6 => Some(HatchStyle::DiagonalCross),
+        _ => None,
+    }
+}
+
+fn push_line_segment(geometry: &mut PathGeometry, from: Pt, to: Pt) {
+    geometry.push(Segment::MoveTo {
+        x: from.0,
+        y: from.1,
+    });
+    geometry.push(Segment::LineTo { x: to.0, y: to.1 });
+}
+
 /// Builds the drawing from decoded operations.
 pub(crate) fn build(decoded: Decoded) -> Built {
     let Decoded {
         ops,
         extent,
         mut loss,
+        patterns,
     } = decoded;
     let (xmin, ymin, xmax, ymax) = normalize_extent(extent);
     let mut width = xmax - xmin;
@@ -950,6 +1300,9 @@ pub(crate) fn build(decoded: Decoded) -> Built {
         height,
         items: Vec::new(),
         loss,
+        patterns,
+        emitted_hatches: HashSet::new(),
+        emitted_patterns: HashSet::new(),
     };
     for op in ops {
         builder.build_op(op);

@@ -13,12 +13,16 @@
 //! `eikogram::LossReport` naming what the drawing model cannot carry.
 
 pub mod catalogue;
+pub mod cleartext;
 pub mod eikogram;
 pub mod error;
 pub mod framing;
 pub mod model;
+mod png;
+pub mod webcgm;
 
 pub use catalogue::{name_for, spec_for, ElementSpec};
+pub use cleartext::ClearTextError;
 pub use error::ParseError;
 pub use framing::{Precision, PrecisionState};
-pub use model::{Document, Element};
+pub use model::{Document, Element, Encoding};
