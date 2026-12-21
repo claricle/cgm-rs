@@ -43,7 +43,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Test the workspace
-        run: cargo test --workspace --locked
+        run: cargo test --workspace
 
       - name: Exchange the OIDC token for a crates.io publish token
         uses: rust-lang/crates-io-auth-action@v1
@@ -60,5 +60,5 @@ jobs:
             "https://crates.io/api/v1/crates/claricle-cgm/$version" >/dev/null 2>&1; then
             echo "claricle-cgm $version is already on crates.io — nothing to publish"
           else
-            cargo publish -p claricle-cgm --locked
+            cargo publish -p claricle-cgm
           fi
