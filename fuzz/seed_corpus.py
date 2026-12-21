@@ -1,4 +1,4 @@
-"""Copy binary fixtures from a claricle/cgm-testsuite checkout into libFuzzer's corpus."""
+"""Copy binary fixtures from an eikogram/eikogram-cgm-testsuite checkout into libFuzzer's corpus."""
 
 import argparse
 import hashlib

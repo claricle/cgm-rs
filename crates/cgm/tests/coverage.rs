@@ -2,12 +2,12 @@
 //! the Eikogram Drawing Model: POLYMARKER, CELL ARRAY rasters, predefined
 //! hatch and pattern interiors, and the picture representation tables.
 
-use claricle_cgm::eikogram::{project, Projection};
-use claricle_cgm::{Document, Encoding};
 use eikogram::{
     Arrangement, BaselineMode, Color, DrawBody, Fill, FillStyle, HatchStyle, ImageArrangement,
     Item, RasterFormat, ShapeKind, Stroke, TextAnchor, Width,
 };
+use eikogram_cgm::eikogram::{project, Projection};
+use eikogram_cgm::{Document, Encoding};
 
 fn element(class: u8, id: u8, params: &[u8]) -> Vec<u8> {
     if params.len() > 30 {

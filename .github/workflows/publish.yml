@@ -8,8 +8,8 @@ name: publish.yml
 # CARGO_REGISTRY_TOKEN secret in this repo.
 #
 # Before this works, a crate owner must add a Trusted Publisher on
-# crates.io for claricle-cgm:
-#   repository: claricle/cgm-rs
+# crates.io for eikogram-cgm:
+#   repository: eikogram/eikogram-cgm-rs
 #   workflow:   publish.yml
 #   environment: (leave empty)
 #
@@ -49,16 +49,16 @@ jobs:
         uses: rust-lang/crates-io-auth-action@v1
         id: auth
 
-      - name: Publish claricle-cgm
+      - name: Publish eikogram-cgm
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           set -euo pipefail
           version=$(cargo metadata --no-deps --format-version 1 \
             | python3 -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')
-          if curl -fsS -A "claricle/cgm-rs publish workflow" \
-            "https://crates.io/api/v1/crates/claricle-cgm/$version" >/dev/null 2>&1; then
-            echo "claricle-cgm $version is already on crates.io — nothing to publish"
+          if curl -fsS -A "eikogram/eikogram-cgm-rs publish workflow" \
+            "https://crates.io/api/v1/crates/eikogram-cgm/$version" >/dev/null 2>&1; then
+            echo "eikogram-cgm $version is already on crates.io — nothing to publish"
           else
-            cargo publish -p claricle-cgm
+            cargo publish -p eikogram-cgm
           fi

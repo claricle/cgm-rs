@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use claricle_cgm::Document;
+use eikogram_cgm::Document;
 
 fn suite_dir() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("CGM_TESTSUITE") {
@@ -55,10 +55,10 @@ fn the_shared_corpus_frames_the_expected_elements() {
             match (entry["status"].as_str().expect("manifest status"), result) {
                 ("error", Err(_)) => {}
                 ("error", Ok(_)) => {
-                    panic!("{relative}: the suite expects a typed rejection; cgm-rs accepted it")
+                    panic!("{relative}: the suite expects a typed rejection; eikogram-cgm-rs accepted it")
                 }
                 ("ok", Err(error)) => panic!(
-                    "{relative}: the suite expects a clean framing; cgm-rs failed with {error}"
+                    "{relative}: the suite expects a clean framing; eikogram-cgm-rs failed with {error}"
                 ),
                 ("ok", Ok(document)) => {
                     let expected = entry["elements"].as_i64().expect("element count");

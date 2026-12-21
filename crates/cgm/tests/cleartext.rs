@@ -1,9 +1,9 @@
 //! Clear-text encoding (ISO/IEC 8632-4) parse, serialize and round-trip
 //! tests, including precision switches and malformed input diagnostics.
 
-use claricle_cgm::cleartext::ClearTextError;
-use claricle_cgm::eikogram::project;
-use claricle_cgm::{Document, Encoding};
+use eikogram_cgm::cleartext::ClearTextError;
+use eikogram_cgm::eikogram::project;
+use eikogram_cgm::{Document, Encoding};
 
 const SAMPLE: &str = r#"
 % a hand-written clear-text metafile %
@@ -113,7 +113,7 @@ fn a_clear_text_document_parses_into_the_element_model() {
 
 #[test]
 fn clear_text_projects_to_the_same_drawing_structure() {
-    let document = claricle_cgm::cleartext::parse(SAMPLE.as_bytes()).expect("parses");
+    let document = eikogram_cgm::cleartext::parse(SAMPLE.as_bytes()).expect("parses");
     let projection = project(&document);
     assert!(
         projection.is_faithful(),
@@ -128,10 +128,10 @@ fn clear_text_projects_to_the_same_drawing_structure() {
 
 #[test]
 fn clear_text_round_trips_through_the_canonical_serializer() {
-    let document = claricle_cgm::cleartext::parse(SAMPLE.as_bytes()).expect("parses");
-    let serialized = claricle_cgm::cleartext::serialize(&document).expect("serializes");
+    let document = eikogram_cgm::cleartext::parse(SAMPLE.as_bytes()).expect("parses");
+    let serialized = eikogram_cgm::cleartext::serialize(&document).expect("serializes");
     let reparsed = Document::parse_cleartext(&serialized).expect("reparses");
-    let serialized_twice = claricle_cgm::cleartext::serialize(&reparsed).expect("reserializes");
+    let serialized_twice = eikogram_cgm::cleartext::serialize(&reparsed).expect("reserializes");
     assert_eq!(serialized, serialized_twice);
     assert_eq!(reparsed.elements().len(), document.elements().len());
     for (before, after) in document.elements().iter().zip(reparsed.elements()) {
@@ -178,12 +178,12 @@ fn real_vdc_fixed_point_round_trips_through_the_serializer() {
                 VDCEXT (0,0) (10.5,4.25);\nBEGPICBODY;\nLINECOLOUR 10 20 30;\n\
                 LINEWIDTH 1.5;\nLINE (1.5,1.5) (8.25,2.5);\nENDPIC;\nENDMF;\n";
     let document = Document::parse_cleartext(text.as_bytes()).expect("parses");
-    let drawing = claricle_cgm::eikogram::document_to_drawing(&document).expect("projects");
+    let drawing = eikogram_cgm::eikogram::document_to_drawing(&document).expect("projects");
     assert_eq!(drawing.canvas.width, 10.5);
     assert_eq!(drawing.canvas.height, 4.25);
-    let serialized = claricle_cgm::cleartext::serialize(&document).expect("serializes");
+    let serialized = eikogram_cgm::cleartext::serialize(&document).expect("serializes");
     let reparsed = Document::parse_cleartext(&serialized).expect("reparses");
-    let redrawn = claricle_cgm::eikogram::document_to_drawing(&reparsed).expect("reprojects");
+    let redrawn = eikogram_cgm::eikogram::document_to_drawing(&reparsed).expect("reprojects");
     assert_eq!(redrawn, drawing);
 }
 
@@ -258,7 +258,7 @@ fn malformed_clear_text_is_reported_with_byte_offsets() {
         }),
     ];
     for (input, predicate) in cases {
-        let error = claricle_cgm::cleartext::parse(input.as_bytes())
+        let error = eikogram_cgm::cleartext::parse(input.as_bytes())
             .expect_err("malformed input must be rejected");
         assert!(
             predicate(&error),
@@ -284,7 +284,7 @@ fn clear_text_never_panics_on_arbitrary_bytes() {
         b"BEGMF 'x'; REALPREC FIXED 999999999999999999999 1;",
     ];
     for seed in seeds {
-        let _ = claricle_cgm::cleartext::parse(seed);
+        let _ = eikogram_cgm::cleartext::parse(seed);
     }
     // Deterministic pseudo-random byte inputs must terminate cleanly.
     let mut state = 0x1234_5678_9abc_def0u64;
@@ -297,7 +297,7 @@ fn clear_text_never_panics_on_arbitrary_bytes() {
                 .wrapping_add(1442695040888963407);
             bytes.push((state >> 33) as u8);
         }
-        let _ = claricle_cgm::cleartext::parse(&bytes);
+        let _ = eikogram_cgm::cleartext::parse(&bytes);
     }
 }
 
@@ -337,7 +337,7 @@ fn the_shared_corpus_documents_serialize_to_clear_text_and_back() {
         }
         let bytes = fs::read(&path).unwrap();
         let binary = Document::parse(&bytes).unwrap();
-        let text = claricle_cgm::cleartext::serialize(&binary)
+        let text = eikogram_cgm::cleartext::serialize(&binary)
             .unwrap_or_else(|e| panic!("{relative}: serialize failed: {e}"));
         let reparsed = Document::parse_cleartext(&text).unwrap_or_else(|e| {
             panic!(
@@ -357,11 +357,11 @@ fn the_shared_corpus_documents_serialize_to_clear_text_and_back() {
                 "{relative}"
             );
         }
-        let serialized_again = claricle_cgm::cleartext::serialize(&reparsed)
+        let serialized_again = eikogram_cgm::cleartext::serialize(&reparsed)
             .unwrap_or_else(|e| panic!("{relative}: reserialize failed: {e}"));
         assert_eq!(text, serialized_again, "{relative}: canonical stability");
-        let original_projection = claricle_cgm::eikogram::project(&binary);
-        let reparsed_projection = claricle_cgm::eikogram::project(&reparsed);
+        let original_projection = eikogram_cgm::eikogram::project(&binary);
+        let reparsed_projection = eikogram_cgm::eikogram::project(&reparsed);
         assert_eq!(
             original_projection.drawing, reparsed_projection.drawing,
             "{relative}"

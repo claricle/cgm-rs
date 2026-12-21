@@ -1,5 +1,5 @@
 //! The element inventory of ISO/IEC 8632-1, restated as data — a port
-//! of `Cgm::Catalogue::Inventory` in the claricle/cgm-ruby gem, the table
+//! of `Cgm::Catalogue::Inventory` in the eikogram/eikogram-cgm-ruby gem, the table
 //! the gem verified against the standard. Each entry names one element
 //! and fixes how its parameter list is decoded.
 

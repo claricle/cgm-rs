@@ -1,6 +1,6 @@
 #![no_main]
 
-use claricle_cgm::Document;
+use eikogram_cgm::Document;
 use libfuzzer_sys::fuzz_target;
 use std::panic::catch_unwind;
 

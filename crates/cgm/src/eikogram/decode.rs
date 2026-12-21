@@ -5,7 +5,7 @@
 //! elements change the byte width of every parameter that follows them, and
 //! the picture descriptor and control widths take their defaults again at
 //! every `BEGIN PICTURE`. This module carries that state (mirroring the
-//! claricle/cgm-ruby gem's parser state) and turns the drawing-relevant elements
+//! eikogram/eikogram-cgm-ruby gem's parser state) and turns the drawing-relevant elements
 //! into [`RawOp`] values in VDC space. Stream-level descriptors and
 //! delimiters that do not affect drawing semantics are consumed as envelope
 //! metadata; drawing content that the Eikogram Drawing Model cannot carry is
@@ -354,7 +354,7 @@ impl RealPrecision {
             return None;
         }
         match form {
-            // The claricle/cgm-ruby gem's real-forms vocabulary: 0 fixed, 1 floating.
+            // The eikogram/eikogram-cgm-ruby gem's real-forms vocabulary: 0 fixed, 1 floating.
             0 => {
                 let whole_bits = first as u8;
                 let fraction_bits = second as u8;

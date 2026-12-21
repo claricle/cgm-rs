@@ -1,5 +1,5 @@
 //! The eikogram projection: the CGM model <-> Eikogram Drawing Model
-//! conversion (the `eikogram.rs` projection of `claricle-cgm`).
+//! conversion (the `eikogram.rs` projection of `eikogram-cgm`).
 //!
 //! Two directions live here:
 //!
