@@ -1,5 +1,5 @@
 //! The binary element framing, a faithful port of `Cgm::Binary::Parser`
-//! in the claricle/cgm gem — the ISO/IEC 8632-3 rules the gem's specs
+//! in the claricle/cgm-ruby gem — the ISO/IEC 8632-3 rules the gem's specs
 //! pin octet by octet.
 //!
 //! The 16-bit header word carries the element class in bits 15 to 12,
