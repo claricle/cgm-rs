@@ -84,7 +84,7 @@ pub struct Document {
 
 impl Document {
     /// Frame every element in `bytes`, following the ISO/IEC 8632-3 rules
-    /// the claricle/cgm-ruby gem pins: the header short form, the long form
+    /// the eikogram/eikogram-cgm-ruby gem pins: the header short form, the long form
     /// with its partition words and continuation bit, and the one pad
     /// octet after each odd-length parameter list. Only the framing is
     /// validated here; the catalogue names and typed decoding are the

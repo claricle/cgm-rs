@@ -1,7 +1,7 @@
 //! WebCGM 2.1 profile validation tests over synthetic binary metafiles.
 
-use claricle_cgm::webcgm::{validate, DiagnosticCode};
-use claricle_cgm::Document;
+use eikogram_cgm::webcgm::{validate, DiagnosticCode};
+use eikogram_cgm::Document;
 
 fn short(class: u8, id: u8, params: &[u8]) -> Vec<u8> {
     if params.len() > 30 {

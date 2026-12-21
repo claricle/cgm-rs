@@ -1,4 +1,4 @@
-use claricle_cgm::{Document, ParseError};
+use eikogram_cgm::{Document, ParseError};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

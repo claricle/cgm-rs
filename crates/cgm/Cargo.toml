@@ -1,5 +1,5 @@
 [package]
-name = "claricle-cgm"
+name = "eikogram-cgm"
 description = "CGM (ISO/IEC 8632) metafile model: binary-encoding framing, precision machinery, and the Eikogram drawing projection"
 version.workspace = true
 edition.workspace = true

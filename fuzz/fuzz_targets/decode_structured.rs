@@ -25,11 +25,11 @@
 //! with precision state carried across elements, so hostile widths set by
 //! one element reach the readers of the next.
 
-use claricle_cgm::catalogue::{DecodeKind, INVENTORY};
-use claricle_cgm::framing::{
+use eikogram_cgm::catalogue::{DecodeKind, INVENTORY};
+use eikogram_cgm::framing::{
     read_partition, read_signed, ElementHeader, CONTINUATION, LONG_FORM, PARTITION_LENGTH,
 };
-use claricle_cgm::{name_for, spec_for, Document, Precision, PrecisionState};
+use eikogram_cgm::{name_for, spec_for, Document, Precision, PrecisionState};
 use libfuzzer_sys::{fuzz_crossover, fuzz_mutator, fuzz_target};
 use std::panic::catch_unwind;
 

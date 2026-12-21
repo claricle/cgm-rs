@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
-          repository: claricle/cgm-testsuite
+          repository: eikogram/eikogram-cgm-testsuite
           path: cgm-testsuite
       - uses: dtolnay/rust-toolchain@stable
         with:

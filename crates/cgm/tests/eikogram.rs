@@ -1,4 +1,4 @@
-//! The eikogram projection contract: `claricle-cgm` implements
+//! The eikogram projection contract: `eikogram-cgm` implements
 //! `eikogram::ToDrawing` / `FromDrawing` in its `eikogram` module, with a
 //! `LossReport` for everything the drawing model cannot carry. These tests
 //! drive the traits over synthetic CGM streams and the cgm-testsuite corpus.
@@ -6,13 +6,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use claricle_cgm::eikogram::{document_to_drawing, project};
-use claricle_cgm::Document;
 use eikogram::{
     Arrangement, BaselineMode, Canvas, Color, CoordJoin, DeviceRect, Draw, DrawBody, Drawing, Fill,
     FromDrawing, Item, PathPaint, Preamble, ShapeDraw, ShapeKind, Stroke, TextAnchor, TextDraw,
     ToDrawing, Width,
 };
+use eikogram_cgm::eikogram::{document_to_drawing, project};
+use eikogram_cgm::Document;
 
 // ---------------------------------------------------------------------------
 // A small byte-exact CGM builder for the synthetic projection tests.

@@ -1,14 +1,14 @@
-# claricle-cgm
+# eikogram-cgm
 
-`claricle-cgm` is the Rust native model for CGM metafiles (ISO/IEC 8632) in the
+`eikogram-cgm` is the Rust native model for CGM metafiles (ISO/IEC 8632) in the
 eikogram program. Computer Graphics Metafile is the vector metafile standard
 of the aerospace, defense and aviation documentation world, where WebCGM
 profiles carry the interactive graphics of S1000D and similar specifications.
-The crate mirrors the claricle/cgm-ruby gem's work in the cgm-rs repository.
+The crate mirrors the eikogram/eikogram-cgm-ruby gem's work in the eikogram-cgm-rs repository.
 
 ## What this crate does today
 
-- Parses the CGM binary encoding exactly as the claricle/cgm-ruby gem does: the
+- Parses the CGM binary encoding exactly as the eikogram/eikogram-cgm-ruby gem does: the
   16-bit header word carries the element class in bits 15 to 12, the
   identifier in bits 11 to 5, and the short-form length in bits 4 to 0; a
   length of 31 announces the long form, whose partition words carry a
