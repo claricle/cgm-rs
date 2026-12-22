@@ -4,7 +4,7 @@
 eikogram program. Computer Graphics Metafile is the vector metafile standard
 of the aerospace, defense and aviation documentation world, where WebCGM
 profiles carry the interactive graphics of S1000D and similar specifications.
-The crate mirrors the eikogram/eikogram-cgm-ruby gem's work in the eikogram-cgm-rs repository.
+The crate mirrors the eikogram/eikogram-cgm-ruby gem's work in the eikogram-cgm repository.
 
 ## What this crate does today
 
